@@ -51,8 +51,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "nrf_delay.h"
-#include "boards.h"
-
+#include"nrf_gpio.h"
 /**
  * @brief Function for application main entry.
  */
@@ -60,32 +59,72 @@
 #define BLINK_OFF_MS   300   
 #define GROUP_PAUSE_MS 1000  
 
+#define LED_COUNT 4
+static const uint32_t leds[LED_COUNT] = {
+    NRF_GPIO_PIN_MAP(0, 6),   // LED1 (green)
+    NRF_GPIO_PIN_MAP(0, 8),   // LED2 red
+    NRF_GPIO_PIN_MAP(1, 9),   // LED2 green
+    NRF_GPIO_PIN_MAP(0, 12),  // LED2 blue
+};
+#define BUTTON_PIN NRF_GPIO_PIN_MAP(1, 6)
 
-static const uint8_t id[LEDS_NUMBER] = {6, 6, 1, 4};  //  #6614
+// ID 6614: LED1 x6, red x6, green x1, blue x4
+static const uint8_t seq[] = {0,0,0,0,0,0, 1,1,1,1,1,1, 2, 3,3,3,3};
+#define SEQ_LEN (sizeof(seq) / sizeof(seq[0]))
 
-static void blink_led(uint32_t led, uint8_t times)
+#define TICK_MS   10
+#define ON_MS     500
+#define PERIOD_MS 1000
+#define HOLD_LED_ON_RELEASE 1
+
+static void led_set(uint8_t i, bool on)
 {
-    for (uint8_t n = 0; n < times; n++)
-    {
-        bsp_board_led_on(led);
-        nrf_delay_ms(BLINK_ON_MS);
-        bsp_board_led_off(led);
-        nrf_delay_ms(BLINK_OFF_MS);
-    }
+    if(on)
+        nrf_gpio_pin_write(leds[i], 0);
+    else
+        nrf_gpio_pin_write(leds[i], 1);
+}
+
+static bool button_pressed(void)
+{
+    return nrf_gpio_pin_read(BUTTON_PIN) == 0;
 }
 
 int main(void)
 {
-    bsp_board_init(BSP_INIT_LEDS);
-
+  
+    for (uint8_t i = 0; i < LED_COUNT; i++)
+    {
+        nrf_gpio_cfg_output(leds[i]);
+        led_set(i, false);
+    }
+    nrf_gpio_cfg_input(BUTTON_PIN, NRF_GPIO_PIN_PULLUP);
+    uint32_t idx = 0;  
+    uint32_t t = 0;
     while (true)
     {
-        for (uint32_t i = 0; i < LEDS_NUMBER; i++)
+  
+        bool pressed = button_pressed();
+
+        if (pressed)
         {
-            blink_led(i, id[i]);
-            nrf_delay_ms(GROUP_PAUSE_MS);
+            t += TICK_MS;
+            if (t > PERIOD_MS)
+            {
+                t = 0;
+                idx = (idx + 1) % SEQ_LEN;
+            }
         }
-        nrf_delay_ms(2000); 
+
+        bool phase_on = (t > 0) && (t <= ON_MS);
+        bool lit = phase_on && (pressed || HOLD_LED_ON_RELEASE);
+
+        for (uint8_t i = 0; i < LED_COUNT; i++)
+        {
+            led_set(i, lit && (i == seq[idx]));
+        }
+
+        nrf_delay_ms(TICK_MS);
     }
 }
 /**
